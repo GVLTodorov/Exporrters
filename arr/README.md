@@ -1,4 +1,4 @@
-# arr exporter
+# <img src="icon.svg" width="32" height="32" align="center" alt=""> arr exporter
 
 Prometheus exporter for Sonarr, Radarr, Prowlarr and Bazarr: library, queue, health, indexer and subtitle stats from one container.
 

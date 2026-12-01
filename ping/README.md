@@ -1,4 +1,4 @@
-# ping exporter
+# <img src="icon.svg" width="32" height="32" align="center" alt=""> ping exporter
 
 Prometheus ICMP ping exporter, a drop-in replacement for czerwonk/ping_exporter with the same config file, port and metrics.
 

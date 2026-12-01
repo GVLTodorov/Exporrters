@@ -1,4 +1,4 @@
-# binance exporter
+# <img src="icon.svg" width="32" height="32" align="center" alt=""> binance exporter
 
 Prometheus exporter for cryptocurrency spot prices from the public Binance API, no API key needed.
 
