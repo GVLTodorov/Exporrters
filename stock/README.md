@@ -1,4 +1,4 @@
-# stock exporter
+# <img src="icon.svg" width="32" height="32" align="center" alt=""> stock exporter
 
 Prometheus exporter for stock prices (previous trading day's close) from the Polygon.io API.
 

@@ -1,4 +1,4 @@
-# weather exporter
+# <img src="icon.svg" width="32" height="32" align="center" alt=""> weather exporter
 
 Prometheus exporter for Open-Meteo current weather, 48-hour and 7-day forecasts, and air quality for one location.
 

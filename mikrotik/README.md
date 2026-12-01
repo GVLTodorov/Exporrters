@@ -1,4 +1,4 @@
-# mikrotik exporter
+# <img src="icon.svg" width="32" height="32" align="center" alt=""> mikrotik exporter
 
 Prometheus exporter for one MikroTik RouterOS device: system, interface, DHCP, connection and temperature stats over the RouterOS API.
 

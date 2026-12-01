@@ -1,4 +1,4 @@
-# xiaomi exporter
+# <img src="icon.svg" width="32" height="32" align="center" alt=""> xiaomi exporter
 
 Prometheus exporter for a Xiaomi air purifier or humidifier on the local network, read over the miio protocol.
 
