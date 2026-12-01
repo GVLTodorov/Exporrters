@@ -223,19 +223,6 @@ jobs:
           echo "description=${desc:-Prometheus $NAME exporter}" >> "$GITHUB_OUTPUT"
           echo "url=${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/tree/${GITHUB_SHA}/${NAME}#readme" >> "$GITHUB_OUTPUT"
 
-      # Dozzle shows the icon.svg/.webp/.png beside the Dockerfile in its sidebar,
-      # read from this label as a data URI (https://dozzle.dev/guide/app-icons).
-      - name: Dozzle icon label
-        id: icon
-        working-directory: ${{ matrix.name }}
-        run: |
-          for f in icon.svg icon.webp icon.png; do
-            [ -f "$f" ] || continue
-            case "$f" in *.svg) mime=image/svg+xml ;; *) mime="image/${f##*.}" ;; esac
-            echo "label=dev.dozzle.icon=data:$mime;base64,$(base64 -w0 "$f")" >> "$GITHUB_OUTPUT"
-            break
-          done
-
       - id: meta
         uses: docker/metadata-action@v6
         env:
@@ -253,7 +240,6 @@ jobs:
             org.opencontainers.image.version=${{ matrix.version }}
             org.opencontainers.image.description=${{ steps.doc.outputs.description }}
             org.opencontainers.image.documentation=${{ steps.doc.outputs.url }}
-            ${{ steps.icon.outputs.label }}
           annotations: |
             org.opencontainers.image.title=${{ matrix.name }}-exporter
             org.opencontainers.image.version=${{ matrix.version }}
