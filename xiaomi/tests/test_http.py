@@ -1,4 +1,5 @@
 import http.client
+import logging
 import threading
 
 import pytest
@@ -54,3 +55,28 @@ def test_many_requests_do_not_leave_threads(server):
             break
         threading.Event().wait(0.02)
     assert threading.active_count() <= before
+
+
+def eventually(predicate, timeout=2.0):
+    """wsgiref logs a request as it closes it, which is after the client has
+    read the response, so the log line can land just after `get` returns."""
+    for _ in range(int(timeout / 0.02)):
+        if predicate():
+            return True
+        threading.Event().wait(0.02)
+    return predicate()
+
+
+def test_scrapes_are_logged_at_debug(server, caplog):
+    with caplog.at_level(logging.DEBUG, logger='xiaomi'):
+        get(server, '/metrics')
+        assert eventually(lambda: '"GET /metrics HTTP/1.1" 200' in caplog.text), caplog.text
+
+
+def test_scrapes_are_not_logged_at_info(server, caplog):
+    # Prometheus scrapes every 15s; at INFO that would be the whole log.
+    caplog.clear()
+    with caplog.at_level(logging.INFO, logger='xiaomi'):
+        get(server, '/metrics')
+        get(server, '/')
+        assert not eventually(lambda: 'GET /metrics' in caplog.text, timeout=0.5)

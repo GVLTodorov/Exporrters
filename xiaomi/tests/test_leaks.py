@@ -6,7 +6,9 @@ without bound. Each test runs thousands of polls and checks the traced
 Python heap and thread count stay flat.
 """
 import gc
+import io
 import logging
+import sys
 import threading
 import tracemalloc
 
@@ -76,3 +78,45 @@ def test_run_loop_starts_no_threads(metrics):
 
     run_server.run_forever(FakeDevice(), metrics, sleep=lambda s: None, should_stop=stop)
     assert threading.active_count() == before
+
+
+def test_logging_every_read_does_not_grow_heap(metrics, formatted_logs):
+    # Worst case for the log path: a summary and a DEBUG line on every read,
+    # each one formatted. Records must not be retained anywhere.
+    state = run_server.PollState(heartbeat=0)
+    device = FakeDevice(FakeStatus())
+    growth = heap_growth(lambda: run_server.poll_once(device, metrics, state))
+    assert growth < 64 * 1024, f"heap grew {growth} bytes over 10k logged polls"
+    # the test would pass trivially if nothing was actually logged
+    assert formatted_logs.records >= state.polls > 10_000
+
+
+def test_logging_every_failure_does_not_retain_tracebacks(metrics, formatted_logs):
+    # error_repeat=0 logs an ERROR for every failed read. The exception is
+    # turned into a bounded string first, so no traceback reaches a record.
+    state = run_server.PollState(error_repeat=0)
+    device = FakeDevice(error=OSError('Unable to discover the device 192.168.1.30'))
+    growth = heap_growth(lambda: run_server.poll_once(device, metrics, state))
+    assert growth < 64 * 1024, f"heap grew {growth} bytes over 10k logged failures"
+    assert formatted_logs.records == state.errors == state.polls > 10_000
+
+
+def test_poll_state_stays_the_same_size(metrics, formatted_logs):
+    # Nothing per-poll may be stashed on the state: no readings, no errors.
+    state = run_server.PollState(heartbeat=0)
+    device = FakeDevice(FakeStatus())
+    run_server.poll_once(device, metrics, state)
+    before = sys.getsizeof(state.__dict__)
+    for i in range(2_000):
+        device.status_value = FakeStatus(temperature=i % 40)
+        run_server.poll_once(device, metrics, state)
+    assert sys.getsizeof(state.__dict__) == before
+    assert all(isinstance(v, (int, float)) for v in vars(state).values())
+
+
+def test_configure_logging_does_not_stack_handlers(restore_logging):
+    root = logging.getLogger()
+    before = len(root.handlers)
+    for _ in range(500):
+        run_server.configure_logging('INFO', stream=io.StringIO())
+    assert len(root.handlers) == before + 1
