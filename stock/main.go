@@ -55,8 +55,7 @@ var priceGauge = prometheus.NewGaugeVec(
 type priceCache struct {
 	prices map[string]float64
 	mu     sync.RWMutex
-	ttl    time.Duration
-	lastUpdate time.Time
+	ttl    time.Duration // how long refreshPrices waits between refreshes
 }
 
 var cache = &priceCache{
@@ -197,13 +196,6 @@ func (c *priceCache) set(symbol string, price float64) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	c.prices[symbol] = price
-	c.lastUpdate = time.Now()
-}
-
-func (c *priceCache) isExpired() bool {
-	c.mu.RLock()
-	defer c.mu.RUnlock()
-	return time.Since(c.lastUpdate) > c.ttl
 }
 
 func (c *priceCache) getAll() map[string]float64 {
@@ -247,8 +239,7 @@ func fetchPrices(symbols []string, apiKey string) map[string]float64 {
 
 func refreshPrices(symbols []string, apiKey string) {
 	for {
-		// Wait for cache to expire before refreshing
-		// With 3 symbols and 5 req/min limit, we can refresh every 2 minutes safely
+		// With up to 5 symbols and a 5 req/min limit, every 2 minutes is safe
 		time.Sleep(cache.ttl)
 		
 		fmt.Println("Refreshing prices...")
@@ -264,38 +255,10 @@ func updateMetrics(prices map[string]float64) {
 	}
 }
 
+// metricsHandler only serves cached prices. Fetching here would race with
+// refreshPrices for the rate limit and block the scrape for up to a minute.
 func metricsHandler(w http.ResponseWriter, r *http.Request) {
-	// Use cached prices if available and not expired
-	if !cache.isExpired() {
-		prices := cache.getAll()
-		fmt.Printf("[CACHE] Serving metrics from cache (%d symbols)\n", len(prices))
-		updateMetrics(prices)
-		promhttp.Handler().ServeHTTP(w, r)
-		return
-	}
-
-	// Cache expired, try to refresh (but don't block if rate limited)
-	symbols, err := getSymbols()
-	if err != nil {
-		// If we can't get symbols, use cached values
-		prices := cache.getAll()
-		updateMetrics(prices)
-		promhttp.Handler().ServeHTTP(w, r)
-		return
-	}
-
-	apiKey, err := getAPIKey()
-	if err != nil {
-		// If we can't get API key, use cached values
-		prices := cache.getAll()
-		updateMetrics(prices)
-		promhttp.Handler().ServeHTTP(w, r)
-		return
-	}
-
-	// Try to fetch new prices (will use cache if rate limited)
-	prices := fetchPrices(symbols, apiKey)
-	updateMetrics(prices)
+	updateMetrics(cache.getAll())
 	promhttp.Handler().ServeHTTP(w, r)
 }
 

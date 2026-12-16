@@ -34,8 +34,9 @@ services:
 
 ## Notes
 
-- Prices are cached for 2 minutes, and requests are capped at 5 per minute
-  to stay within the free tier.
+- Prices are refreshed in the background every 2 minutes, and requests are
+  capped at 5 per minute to stay within the free tier. Scrapes only read the
+  cached prices, so they never wait on Polygon.
 - When Polygon rate-limits a request, the last cached price is served.
 
 ## Development

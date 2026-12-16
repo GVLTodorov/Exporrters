@@ -180,22 +180,12 @@ func TestFetchPricesFallsBackToCache(t *testing.T) {
 }
 
 func TestPriceCache(t *testing.T) {
-	c := &priceCache{prices: map[string]float64{}, ttl: 50 * time.Millisecond}
-	if !c.isExpired() {
-		t.Error("a never-updated cache should be expired")
-	}
+	c := &priceCache{prices: map[string]float64{}}
 	c.set("X", 1.5)
-	if c.isExpired() {
-		t.Error("cache should be fresh right after set")
-	}
 	all := c.getAll()
 	all["X"] = 99 // getAll must return a copy
 	if v, _ := c.get("X"); v != 1.5 {
 		t.Errorf("mutating getAll() result changed the cache: X = %v", v)
-	}
-	time.Sleep(60 * time.Millisecond)
-	if !c.isExpired() {
-		t.Error("cache should expire after ttl")
 	}
 }
 
@@ -228,21 +218,30 @@ func TestUpdateMetricsAndHandler(t *testing.T) {
 	}
 }
 
-func TestHandlerRefreshesExpiredCache(t *testing.T) {
+// A scrape must never reach Polygon or wait on the rate limiter: only the
+// background loop fetches. Otherwise a scrape that lands during a refresh
+// sleeps for up to a minute and Prometheus times out.
+func TestHandlerDoesNotFetchOrBlock(t *testing.T) {
 	p := &polygon{prices: map[string]float64{"NVDA": 900}}
 	setup(t, p)
-	cache.ttl = 0 // always expired
 	t.Setenv("SYMBOLS", "NVDA")
 	t.Setenv("POLYGON_API_KEY", "k")
+	cache.set("NVDA", 850)
+	limiter = &rateLimiter{maxRequests: 1, window: 2 * time.Second}
+	limiter.waitIfNeeded() // use up the quota, as a running refresh would
 
+	start := time.Now()
 	rec := httptest.NewRecorder()
 	metricsHandler(rec, httptest.NewRequest(http.MethodGet, "/metrics", nil))
 
-	if p.calls.Load() != 1 {
-		t.Errorf("upstream calls = %d, want 1 refresh", p.calls.Load())
+	if d := time.Since(start); d > time.Second {
+		t.Errorf("scrape took %v, want it to return without waiting on the rate limiter", d)
 	}
-	if !strings.Contains(rec.Body.String(), `stock_price{symbol="NVDA"} 900`) {
-		t.Errorf("/metrics missing refreshed NVDA price")
+	if n := p.calls.Load(); n != 0 {
+		t.Errorf("upstream calls = %d, want 0 from a scrape", n)
+	}
+	if !strings.Contains(rec.Body.String(), `stock_price{symbol="NVDA"} 850`) {
+		t.Errorf("/metrics missing cached NVDA price:\n%s", rec.Body.String())
 	}
 }
 
