@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"os"
 	"strings"
 	"sync"
@@ -142,13 +143,30 @@ func getAPIKey() (string, error) {
 	return apiKey, nil
 }
 
+// maskKey shows only enough of the key to tell which one is loaded: the last
+// 4 characters, and none at all for a key too short to spare them.
+func maskKey(apiKey string) string {
+	if len(apiKey) < 16 {
+		return "***"
+	}
+	return "***" + apiKey[len(apiKey)-4:]
+}
+
 func fetchPrice(symbol string, apiKey string) (float64, error) {
 	// Enforce rate limit before making request
 	limiter.waitIfNeeded()
 	
-	apiUrl := fmt.Sprintf("%s/v2/aggs/ticker/%s/prev?apikey=%s", polygonBaseURL, symbol, apiKey)
+	// The key goes in a header, never the URL: net/http puts the full URL
+	// in every transport error ("Get \"<url>\": context deadline exceeded"),
+	// and those errors are logged.
+	req, err := http.NewRequest(http.MethodGet,
+		fmt.Sprintf("%s/v2/aggs/ticker/%s/prev", polygonBaseURL, url.PathEscape(symbol)), nil)
+	if err != nil {
+		return 0, err
+	}
+	req.Header.Set("Authorization", "Bearer "+apiKey)
 
-	resp, err := httpClient.Get(apiUrl)
+	resp, err := httpClient.Do(req)
 	if err != nil {
 		return 0, err
 	}
@@ -281,11 +299,7 @@ func main() {
 	}
 
 	fmt.Printf("Starting server on :8080\n")
-	if len(apiKey) > 12 {
-		fmt.Printf("API Key: %s...%s\n", apiKey[:8], apiKey[len(apiKey)-4:])
-	} else {
-		fmt.Printf("API Key: %s***\n", apiKey[:min(4, len(apiKey))])
-	}
+	fmt.Printf("API Key: %s\n", maskKey(apiKey))
 	fmt.Printf("Symbols: %v\n", symbols)
 
 	// Initial price fetch

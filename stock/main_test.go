@@ -5,6 +5,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -97,7 +98,7 @@ func TestGetAPIKey(t *testing.T) {
 func TestFetchPriceOK(t *testing.T) {
 	var gotPath, gotKey string
 	setup(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		gotPath, gotKey = r.URL.Path, r.URL.Query().Get("apikey")
+		gotPath, gotKey = r.URL.RequestURI(), r.Header.Get("Authorization")
 		_, _ = io.WriteString(w, `{"status":"OK","resultsCount":1,"results":[{"c":123.45}]}`)
 	}))
 
@@ -108,9 +109,91 @@ func TestFetchPriceOK(t *testing.T) {
 	if price != 123.45 {
 		t.Errorf("price = %v, want 123.45", price)
 	}
-	if gotPath != "/v2/aggs/ticker/NVDA/prev" || gotKey != "secret" {
-		t.Errorf("request = %s apikey=%s, want /v2/aggs/ticker/NVDA/prev apikey=secret", gotPath, gotKey)
+	// No query string at all: the key must travel only in the header.
+	if gotPath != "/v2/aggs/ticker/NVDA/prev" {
+		t.Errorf("request URI = %s, want /v2/aggs/ticker/NVDA/prev with no query", gotPath)
 	}
+	if gotKey != "Bearer secret" {
+		t.Errorf("Authorization = %q, want \"Bearer secret\"", gotKey)
+	}
+}
+
+// Regression: a timed-out request used to log
+// `Get ".../prev?apikey=<key>": context deadline exceeded`, because
+// net/http puts the full URL in transport errors. No error, and no line
+// fetchPrices prints for it, may contain the key.
+func TestFetchPriceErrorsNeverContainKey(t *testing.T) {
+	const key = "sk_live_0123456789abcdefSECRET"
+	release := make(chan struct{})
+	setup(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		select {
+		case <-release:
+		case <-r.Context().Done():
+		}
+	}))
+	defer close(release)
+
+	old := httpClient.Timeout
+	httpClient.Timeout = 100 * time.Millisecond
+	t.Cleanup(func() { httpClient.Timeout = old })
+
+	_, err := fetchPrice("GSL", key)
+	if err == nil {
+		t.Fatal("expected a timeout error from a hung upstream")
+	}
+	if strings.Contains(err.Error(), key) || strings.Contains(err.Error(), "apikey") {
+		t.Errorf("timeout error leaks the API key: %v", err)
+	}
+
+	out := captureStdout(t, func() { fetchPrices([]string{"GSL"}, key) })
+	if !strings.Contains(out, "Error fetching price for GSL") {
+		t.Fatalf("expected an error line for GSL, got:\n%s", out)
+	}
+	if strings.Contains(out, key) {
+		t.Errorf("fetchPrices logged the API key:\n%s", out)
+	}
+
+	// Unreachable host: a dial error carries the URL too.
+	polygonBaseURL = "http://127.0.0.1:1"
+	if _, err := fetchPrice("GSL", key); err == nil || strings.Contains(err.Error(), key) {
+		t.Errorf("dial error = %v, want an error without the key", err)
+	}
+}
+
+func TestMaskKey(t *testing.T) {
+	for _, tc := range []struct{ in, want string }{
+		{"", "***"},
+		{"short", "***"},
+		{"0123456789abcde", "***"}, // 15 chars: too short to show any
+		{"0123456789abcdefWXYZ", "***WXYZ"},
+	} {
+		if got := maskKey(tc.in); got != tc.want {
+			t.Errorf("maskKey(%q) = %q, want %q", tc.in, got, tc.want)
+		}
+	}
+}
+
+// captureStdout runs fn and returns what it printed with fmt.Print*.
+func captureStdout(t *testing.T, fn func()) string {
+	t.Helper()
+	r, w, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	old := os.Stdout
+	os.Stdout = w
+	done := make(chan string)
+	go func() {
+		b, _ := io.ReadAll(r)
+		done <- string(b)
+	}()
+	defer func() { os.Stdout = old }()
+	fn()
+	_ = w.Close()
+	os.Stdout = old
+	out := <-done
+	_ = r.Close()
+	return out
 }
 
 func TestFetchPriceErrors(t *testing.T) {
