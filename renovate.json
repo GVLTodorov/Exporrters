@@ -4,6 +4,9 @@
   "timezone": "Europe/Sofia",
   "semanticCommits": "enabled",
   "prHourlyLimit": 0,
+  "automerge": true,
+  "automergeType": "pr",
+  "platformAutomerge": false,
   "postUpdateOptions": ["gomodTidy"],
   "pip_requirements": {
     "managerFilePatterns": ["/(^|/)requerements\\.txt$/"]
