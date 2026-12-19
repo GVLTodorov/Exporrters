@@ -1,0 +1,61 @@
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "extends": ["config:recommended"],
+  "timezone": "Europe/Sofia",
+  "semanticCommits": "enabled",
+  "prHourlyLimit": 0,
+  "postUpdateOptions": ["gomodTidy"],
+  "pip_requirements": {
+    "managerFilePatterns": ["/(^|/)requerements\\.txt$/"]
+  },
+  "packageRules": [
+    {
+      "description": "One PR per exporter, committed as fix(<exporter>) so next-version.sh cuts a patch release of just that exporter",
+      "matchFileNames": ["arr/**"],
+      "groupName": "arr dependencies",
+      "semanticCommitType": "fix",
+      "semanticCommitScope": "arr"
+    },
+    {
+      "matchFileNames": ["binance/**"],
+      "groupName": "binance dependencies",
+      "semanticCommitType": "fix",
+      "semanticCommitScope": "binance"
+    },
+    {
+      "matchFileNames": ["mikrotik/**"],
+      "groupName": "mikrotik dependencies",
+      "semanticCommitType": "fix",
+      "semanticCommitScope": "mikrotik"
+    },
+    {
+      "matchFileNames": ["ping/**"],
+      "groupName": "ping dependencies",
+      "semanticCommitType": "fix",
+      "semanticCommitScope": "ping"
+    },
+    {
+      "matchFileNames": ["stock/**"],
+      "groupName": "stock dependencies",
+      "semanticCommitType": "fix",
+      "semanticCommitScope": "stock"
+    },
+    {
+      "matchFileNames": ["weather/**"],
+      "groupName": "weather dependencies",
+      "semanticCommitType": "fix",
+      "semanticCommitScope": "weather"
+    },
+    {
+      "matchFileNames": ["xiaomi/**"],
+      "groupName": "xiaomi dependencies",
+      "semanticCommitType": "fix",
+      "semanticCommitScope": "xiaomi"
+    },
+    {
+      "matchManagers": ["github-actions"],
+      "groupName": "GitHub Actions",
+      "semanticCommitType": "ci"
+    }
+  ]
+}
