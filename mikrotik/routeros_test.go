@@ -209,6 +209,55 @@ func TestFetchHealthRunError(t *testing.T) {
 	}
 }
 
+// flakyRunner fails the first `failures` calls with err, then counts 42.
+type flakyRunner struct {
+	failures int
+	err      error
+	calls    int
+}
+
+func (f *flakyRunner) Run(...string) (*ros.Reply, error) {
+	f.calls++
+	if f.calls <= f.failures {
+		return nil, f.err
+	}
+	return &ros.Reply{Done: sentence(map[string]string{"ret": "42"})}, nil
+}
+
+func TestCountOnlyRetriesNoSuchItem(t *testing.T) {
+	trap := func(msg string) error {
+		return &ros.DeviceError{Sentence: &proto.Sentence{Word: "!trap", Map: map[string]string{"message": msg}}}
+	}
+	cases := []struct {
+		name      string
+		failures  int
+		err       error
+		wantCalls int
+		wantErr   bool
+	}{
+		{"entry vanished once", 1, trap("no such item (4)"), 2, false},
+		{"entry vanished twice", 2, trap("no such item (4)"), 3, false},
+		{"gives up", 10, trap("no such item (4)"), countAttempts, true},
+		{"other device error", 10, trap("not enough permissions (9)"), 1, true},
+		{"connection error", 10, errors.New("i/o timeout"), 1, true},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			r := &flakyRunner{failures: tc.failures, err: tc.err}
+			n, err := fetchConnectionCount(r, "udp")
+			if (err != nil) != tc.wantErr {
+				t.Fatalf("err = %v, wantErr %v", err, tc.wantErr)
+			}
+			if !tc.wantErr && n != 42 {
+				t.Errorf("n = %d, want 42", n)
+			}
+			if r.calls != tc.wantCalls {
+				t.Errorf("calls = %d, want %d", r.calls, tc.wantCalls)
+			}
+		})
+	}
+}
+
 func TestCountOnlyMissingRet(t *testing.T) {
 	stub := &stubRunner{replies: map[string]*ros.Reply{
 		"/ip/firewall/connection/print": {Re: []*proto.Sentence{sentence(map[string]string{})}},

@@ -2,10 +2,12 @@ package main
 
 import (
 	"crypto/tls"
+	"errors"
 	"fmt"
 	"net"
 	"regexp"
 	"strconv"
+	"strings"
 	"time"
 
 	ros "github.com/go-routeros/routeros/v3"
@@ -156,6 +158,19 @@ func fetchHealth(c runner) ([]HealthSensor, error) {
 	return sensors, nil
 }
 
+// countAttempts is how many times countOnly asks before giving up on a "no
+// such item" error.
+const countAttempts = 3
+
+// isNoSuchItem reports whether err is RouterOS's "no such item" trap. A count
+// fails with it when an entry disappears while the router walks the table,
+// which is routine for conntrack, so asking again is enough.
+func isNoSuchItem(err error) bool {
+	var devErr *ros.DeviceError
+	return errors.As(err, &devErr) && devErr.Sentence != nil &&
+		strings.HasPrefix(devErr.Sentence.Map["message"], "no such item")
+}
+
 // countOnly runs {path}/print with a `?filter` query and the count-only
 // flag, and returns the count. This deliberately never dumps the full
 // table — important for /ip/firewall/connection, whose conntrack table can
@@ -168,6 +183,9 @@ func countOnly(c runner, path string, filter string) (int, error) {
 	sentence = append(sentence, "=count-only=")
 
 	reply, err := c.Run(sentence...)
+	for try := 1; try < countAttempts && isNoSuchItem(err); try++ {
+		reply, err = c.Run(sentence...)
+	}
 	if err != nil {
 		return 0, err
 	}
