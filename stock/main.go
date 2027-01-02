@@ -302,13 +302,14 @@ func main() {
 	fmt.Printf("API Key: %s\n", maskKey(apiKey))
 	fmt.Printf("Symbols: %v\n", symbols)
 
-	// Initial price fetch
-	fmt.Println("Fetching initial prices...")
-	initialPrices := fetchPrices(symbols, apiKey)
-	updateMetrics(initialPrices)
-
-	// Start background goroutine to refresh prices periodically
-	go refreshPrices(symbols, apiKey)
+	// Fetch in the background, including the first time: with more than 5
+	// symbols the rate limiter holds that fetch up for about a minute, and the
+	// server has to answer scrapes meanwhile.
+	go func() {
+		fmt.Println("Fetching initial prices...")
+		updateMetrics(fetchPrices(symbols, apiKey))
+		refreshPrices(symbols, apiKey)
+	}()
 
 	if err := http.ListenAndServe(":8080", newMux(http.HandlerFunc(metricsHandler))); err != nil {
 		fmt.Printf("Server failed to start: %v\n", err)
